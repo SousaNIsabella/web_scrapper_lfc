@@ -46,6 +46,7 @@ class WikipediaRegexScraper:
         texto = re.sub(r"<[^>]+>", " ", texto)
         texto = html.unescape(texto)
         texto = re.sub(r"\[[0-9]+\]", " ", texto)  # remove marcas como [1], [2]
+        texto = re.sub(r"\beditar\b", " ", texto, flags=re.IGNORECASE)
         texto = re.sub(r"\s+", " ", texto)
         return texto.strip()
 
@@ -95,7 +96,11 @@ class WikipediaRegexScraper:
                 re.IGNORECASE | re.DOTALL,
             ),
             re.compile(
-                r'(<div[^>]*id="toc"[^>]*>.*?</div>\s*</div>)',
+                r'(<div[^>]*id="toc"[^>]*>.*?</div>)',
+                re.IGNORECASE | re.DOTALL,
+            ),
+            re.compile(
+                r'(<section[^>]*class="[^"]*vector-toc[^"]*"[^>]*>.*?</section>)',
                 re.IGNORECASE | re.DOTALL,
             ),
         ]
@@ -108,73 +113,71 @@ class WikipediaRegexScraper:
         return ""
 
     def listar_topicos_indice(self) -> List[str]:
-        """Lista os tópicos do índice do artigo."""
-        topicos: List[str] = []
+        """Lista os tópicos do índice juntando índice visual e cabeçalhos reais."""
+        topicos = []
         vistos = set()
 
         # 1) Tenta pegar do índice visual da Wikipédia
         bloco_toc = self._extrair_bloco_toc()
 
         if bloco_toc:
-            padroes_topicos = [
-                re.compile(
-                    r'<a[^>]*href="#([^"]+)"[^>]*>.*?<span[^>]*class="[^"]*vector-toc-text[^"]*"[^>]*>(.*?)</span>.*?</a>',
-                    re.IGNORECASE | re.DOTALL,
-                ),
-                re.compile(
-                    r'<a[^>]*href="#([^"]+)"[^>]*>(.*?)</a>',
-                    re.IGNORECASE | re.DOTALL,
-                ),
-            ]
+            padrao_links_indice = re.compile(
+                r'<a[^>]*href="#[^"]+"[^>]*>(.*?)</a>',
+                re.IGNORECASE | re.DOTALL,
+            )
 
-            for padrao in padroes_topicos:
-                for ancora, conteudo in padrao.findall(bloco_toc):
-                    texto = self._limpar_html(conteudo)
-                    texto = re.sub(r'^\d+(?:\.\d+)*\s*', '', texto).strip()
+            for item_html in padrao_links_indice.findall(bloco_toc):
+                texto = self._limpar_html(item_html)
+                texto = re.sub(r'^\d+(?:\.\d+)*\s*', '', texto).strip()
 
-                    if (
-                        texto
-                        and texto.lower() not in {"conteúdos", "início", "alternar o índice"}
-                        and texto.lower() not in vistos
-                    ):
-                        vistos.add(texto.lower())
-                        topicos.append(texto)
+                if not texto:
+                    continue
 
-            if topicos:
-                return topicos
+                if texto.lower() in {
+                    "conteúdos",
+                    "início",
+                    "alternar o índice",
+                    "ocultar",
+                    "mostrar",
+                }:
+                    continue
 
-        # 2) Se não achar no índice visual, tenta pelos títulos reais das seções
-        padrao_headlines = re.compile(
-            r'<span[^>]*class="[^"]*mw-headline[^"]*"[^>]*>(.*?)</span>',
-            re.IGNORECASE | re.DOTALL,
-        )
+                if len(texto) < 2:
+                    continue
 
-        for item in padrao_headlines.findall(self.html):
-            texto = self._limpar_html(item)
-            texto = re.sub(r'^\d+(?:\.\d+)*\s*', '', texto).strip()
+                if texto.lower() not in vistos:
+                    vistos.add(texto.lower())
+                    topicos.append(texto)
 
-            if (
-                texto
-                and texto.lower() not in {"conteúdos", "início", "alternar o índice"}
-                and texto.lower() not in vistos
-            ):
-                vistos.add(texto.lower())
-                topicos.append(texto)
+        # 2) Pega os cabeçalhos reais das seções e subseções
+        conteudo = self._extrair_bloco_conteudo()
 
-        if topicos:
-            return topicos
-
-        # 3) Última tentativa: pegar cabeçalhos h2 e h3
         padrao_cabecalhos = re.compile(
-            r'<h[23][^>]*>.*?(?:<span[^>]*class="[^"]*mw-headline[^"]*"[^>]*>)?(.*?)(?:</span>)?.*?</h[23]>',
+            r'<h([2-6])[^>]*>(.*?)</h\1>',
             re.IGNORECASE | re.DOTALL,
         )
 
-        for item in padrao_cabecalhos.findall(self.html):
-            texto = self._limpar_html(item)
+        for _, bloco_html in padrao_cabecalhos.findall(conteudo):
+            texto = self._limpar_html(bloco_html)
             texto = re.sub(r'^\d+(?:\.\d+)*\s*', '', texto).strip()
 
-            if texto and len(texto) > 1 and texto.lower() not in vistos:
+            if not texto:
+                continue
+
+            if texto.lower() in {
+                "conteúdos",
+                "início",
+                "alternar o índice",
+                "editar",
+                "ocultar",
+                "mostrar",
+            }:
+                continue
+
+            if len(texto) < 2:
+                continue
+
+            if texto.lower() not in vistos:
                 vistos.add(texto.lower())
                 topicos.append(texto)
 
