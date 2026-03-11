@@ -263,11 +263,11 @@ class WikipediaRegexScraper:
         """Extrai a área do HTML onde ficam as referências."""
         padroes = [
             re.compile(
-                r'(<ol[^>]*class="[^"]*references[^"]*"[^>]*>.*?</ol>)',
+                r'(<ol[^>]*class=["\'][^"\']*references[^"\']*["\'][^>]*>.*?</ol>)',
                 re.IGNORECASE | re.DOTALL,
             ),
             re.compile(
-                r'(<div[^>]*class="[^"]*reflist[^"]*"[^>]*>.*?</div>)',
+                r'(<div[^>]*class=["\'][^"\']*reflist[^"\']*["\'][^>]*>.*?</div>)',
                 re.IGNORECASE | re.DOTALL,
             ),
         ]
@@ -277,32 +277,50 @@ class WikipediaRegexScraper:
             if encontrado:
                 return encontrado.group(1)
 
-        return ""
+        return self.html
+
 
     def listar_referencias(self) -> List[str]:
         """Lista as referências bibliográficas do artigo."""
         bloco = self._extrair_bloco_referencias()
-        if not bloco:
-            return []
 
-        padrao_itens = re.compile(
-            r'<li[^>]*id="cite_note[^"]*"[^>]*>(.*?)</li>',
-            re.IGNORECASE | re.DOTALL,
-        )
+        padroes_itens = [
+            re.compile(
+                r'<li[^>]*\bid=["\']cite_note[^"\']*["\'][^>]*>(.*?)</li>',
+                re.IGNORECASE | re.DOTALL,
+            ),
+            re.compile(
+                r'<cite\b[^>]*>(.*?)</cite>',
+                re.IGNORECASE | re.DOTALL,
+            ),
+        ]
 
         referencias = []
         vistos = set()
 
-        for item_html in padrao_itens.findall(bloco):
-            texto = self._limpar_html(item_html)
-            texto = texto.replace("^", "").strip()
+        for padrao in padroes_itens:
+            encontrados = padrao.findall(bloco)
 
-            if texto and texto.lower() not in vistos:
-                vistos.add(texto.lower())
-                referencias.append(texto)
+            for item_html in encontrados:
+                texto = self._limpar_html(item_html)
+                texto = texto.replace("^", "").strip()
+
+                if not texto:
+                    continue
+
+                if len(texto) < 15:
+                    continue
+
+                chave = texto.lower()
+                if chave not in vistos:
+                    vistos.add(chave)
+                    referencias.append(texto)
+
+            if referencias:
+                break
 
         return referencias
-
+    
     def contar_referencias(self) -> int:
         """Conta quantas referências foram encontradas."""
         return len(self.listar_referencias())
