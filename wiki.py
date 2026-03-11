@@ -45,7 +45,7 @@ class WikipediaRegexScraper:
         """Remove tags HTML, decodifica entidades e normaliza espaços."""
         texto = re.sub(r"<[^>]+>", " ", texto)
         texto = html.unescape(texto)
-        texto = re.sub(r"\[[0-9]+\]", " ", texto)  # remove marcas tipo [1], [2]
+        texto = re.sub(r"\[[0-9]+\]", " ", texto)  # remove marcas como [1], [2]
         texto = re.sub(r"\s+", " ", texto)
         return texto.strip()
 
@@ -109,8 +109,11 @@ class WikipediaRegexScraper:
 
     def listar_topicos_indice(self) -> List[str]:
         """Lista os tópicos do índice do artigo."""
-        bloco_toc = self._extrair_bloco_toc()
         topicos: List[str] = []
+        vistos = set()
+
+        # 1) Tenta pegar do índice visual da Wikipédia
+        bloco_toc = self._extrair_bloco_toc()
 
         if bloco_toc:
             padroes_topicos = [
@@ -124,8 +127,6 @@ class WikipediaRegexScraper:
                 ),
             ]
 
-            vistos = set()
-
             for padrao in padroes_topicos:
                 for ancora, conteudo in padrao.findall(bloco_toc):
                     texto = self._limpar_html(conteudo)
@@ -133,16 +134,16 @@ class WikipediaRegexScraper:
 
                     if (
                         texto
-                        and ancora not in vistos
                         and texto.lower() not in {"conteúdos", "início", "alternar o índice"}
+                        and texto.lower() not in vistos
                     ):
-                        vistos.add(ancora)
+                        vistos.add(texto.lower())
                         topicos.append(texto)
 
-                if topicos:
-                    return topicos
+            if topicos:
+                return topicos
 
-        # Plano B: pegar os títulos das seções diretamente
+        # 2) Se não achar no índice visual, tenta pelos títulos reais das seções
         padrao_headlines = re.compile(
             r'<span[^>]*class="[^"]*mw-headline[^"]*"[^>]*>(.*?)</span>',
             re.IGNORECASE | re.DOTALL,
@@ -150,10 +151,34 @@ class WikipediaRegexScraper:
 
         for item in padrao_headlines.findall(self.html):
             texto = self._limpar_html(item)
-            if texto and texto.lower() not in {"ver também", "referências", "ligações externas"}:
+            texto = re.sub(r'^\d+(?:\.\d+)*\s*', '', texto).strip()
+
+            if (
+                texto
+                and texto.lower() not in {"conteúdos", "início", "alternar o índice"}
+                and texto.lower() not in vistos
+            ):
+                vistos.add(texto.lower())
                 topicos.append(texto)
 
-        return list(dict.fromkeys(topicos))
+        if topicos:
+            return topicos
+
+        # 3) Última tentativa: pegar cabeçalhos h2 e h3
+        padrao_cabecalhos = re.compile(
+            r'<h[23][^>]*>.*?(?:<span[^>]*class="[^"]*mw-headline[^"]*"[^>]*>)?(.*?)(?:</span>)?.*?</h[23]>',
+            re.IGNORECASE | re.DOTALL,
+        )
+
+        for item in padrao_cabecalhos.findall(self.html):
+            texto = self._limpar_html(item)
+            texto = re.sub(r'^\d+(?:\.\d+)*\s*', '', texto).strip()
+
+            if texto and len(texto) > 1 and texto.lower() not in vistos:
+                vistos.add(texto.lower())
+                topicos.append(texto)
+
+        return topicos
 
     def listar_imagens(self) -> List[str]:
         """Lista os nomes dos arquivos de imagem encontrados no artigo."""
