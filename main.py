@@ -92,7 +92,7 @@ def main() -> None:
             print("-------------------------")
             print(f"Total: {quantidade}")
 
-        elif opcao == "9":
+        elif opcao == "9":   
             print("Encerrando o programa.")
             break
 
